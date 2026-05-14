@@ -1,7 +1,7 @@
 export function summarize(
   buckets: Uint32Array,
   batchDepth: number,
-  bucketDepth = 16,
+  _bucketDepth = 16,
 ): { used: number; total: number } {
   let used = 0
   for (let i = 0; i < buckets.length; i++) {

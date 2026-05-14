@@ -1,6 +1,6 @@
-import { encode, decode } from './trie'
-import { toXxd, fromXxd } from './xxd'
-import { summarize } from './summary'
+import { encode, decode } from './trie.js'
+import { toXxd, fromXxd } from './xxd.js'
+import { summarize } from './summary.js'
 
 const BEGIN = '-----BEGIN BOOK OF STAMPS-----'
 const END = '-----END BOOK OF STAMPS-----'

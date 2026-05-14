@@ -1,0 +1,153 @@
+# book-of-stamps
+
+Portable key file format for Swarm postage batches. Serialize, deserialize, and compactly encode bucket state.
+
+## What it does
+
+A Swarm postage batch has 65,536 buckets (2^16), each with a uint32 counter tracking how many stamps have been issued from that bucket. Raw, this is 256KB. This library encodes the bucket state as a **compact binary trie** that prunes all-zero subtrees — an empty batch compresses to 4 bytes, a lightly-used batch to tens of bytes.
+
+The full Book of Stamps file bundles the batch owner's private key with metadata and usage state in a PEM-style text format.
+
+## Install
+
+```bash
+npm install book-of-stamps
+```
+
+## API
+
+```typescript
+import { serialize, deserialize, encode, decode, toXxd, fromXxd, summarize } from 'book-of-stamps'
+```
+
+### File format
+
+```typescript
+// Serialize a Book of Stamps to text
+const text = serialize({
+  version: 1,
+  batchId: 'aabb...', // 64 hex chars
+  owner: 'ccdd...',   // 40 hex chars
+  depth: 20,
+  bucketDepth: 16,
+  amount: 1000000000n,
+  privateKey: new Uint8Array(32),
+  buckets: null, // or Uint32Array(65536) with usage data
+})
+
+// Deserialize back
+const book = deserialize(text)
+```
+
+### Compact trie encoding
+
+```typescript
+// Encode bucket state to compact bytes
+const buckets = new Uint32Array(65536)
+buckets[0] = 5
+buckets[1000] = 12
+const bytes = encode(buckets, 16, 20) // bucketDepth, batchDepth
+
+// Decode back to Uint32Array
+const { buckets: restored, bucketDepth, batchDepth } = decode(bytes)
+```
+
+### xxd display
+
+```typescript
+const hex = toXxd(bytes)
+// 00000000: 0110 1401 0001 0001 0001 0001 0001 0001  ................
+// 00000010: 0001 0001 0001 0001 0001 0001 0001 0205  ................
+
+const roundTripped = fromXxd(hex) // back to Uint8Array
+```
+
+### Usage summary
+
+```typescript
+const { used, total } = summarize(buckets, 20)
+// { used: 17, total: 1048576 }
+```
+
+## How the trie encoding works
+
+The 65,536 buckets map to a binary trie of depth 16. Each bucket index is a 16-bit path through the trie. The encoding prunes all-zero subtrees.
+
+### Wire format
+
+```
+[version: 1 byte] [bucketDepth: 1 byte] [batchDepth: 1 byte] [trie nodes...]
+```
+
+### Node types
+
+| Tag | Meaning | Payload |
+|-----|---------|---------|
+| `0x00` | Zero — entire subtree is all zeros | none |
+| `0x01` | Branch — two children follow | recurse left, then right |
+| `0x02` | Data — single bucket counter | LEB128 varint |
+
+### Example: empty batch (all zeros)
+
+```
+01 10 14 00
+│  │  │  └─ 0x00: entire trie is zero (one node replaces 65,536 counters)
+│  │  └──── batchDepth = 20
+│  └─────── bucketDepth = 16
+└────────── version = 1
+```
+
+**4 bytes** instead of 262,144.
+
+### Example: one bucket used (bucket 0 = 5)
+
+The path to bucket 0 is 16 left branches. Each non-zero path emits `0x01` (branch) with `0x00` for the zero sibling:
+
+```
+01 10 14                      ← header
+01 01 01 01 01 01 01 01       ← 8 branch nodes, each with...
+01 01 01 01 01 01 01 01       ← ...a zero right sibling
+02 05                         ← data leaf: counter = 5
+00 00 00 00 00 00 00 00       ← the 16 zero right siblings
+00 00 00 00 00 00 00 00
+```
+
+**~37 bytes**. The trie descends 16 levels to reach bucket 0, pruning the entire right half at each level.
+
+### Example: heavily used batch
+
+If all 65,536 buckets have counter = 16:
+
+- No subtree can be pruned (nothing is zero)
+- Every leaf is `0x02 0x10` (data tag + varint 16)
+- Interior: 65,535 branch nodes (`0x01`)
+- Total: 3 + 65,535 + 65,536×2 = **196,607 bytes** (~75% of raw 256KB)
+
+In practice, batches are sparse — real-world encoding is much smaller.
+
+## In the Book of Stamps file
+
+When bucket state is present, it appears as an xxd hex dump between the Usage header and the private key:
+
+```
+-----BEGIN BOOK OF STAMPS-----
+Version: 1
+Batch-Id: a1042e10bd3abdf857ce801570692d592d82c120f9b27e2954b14b82ef56be67
+Owner: 71c215e42d7e6067b8c82a4a1d7e048e2448c3b8
+Depth: 20
+Bucket-Depth: 16
+Amount: 1000000000
+Usage: 5/1048576 37 bytes
+00000000: 0110 1401 0001 0001 0001 0001 0001 0001  ................
+00000010: 0001 0001 0001 0001 0001 0001 0001 0205  ................
+00000020: 0001 0001 00                              .....
+
+Lu/lchuWwuG+2kfYbp2i4HBKChEZtFYLOcTsxcpcWOQ=
+-----END BOOK OF STAMPS-----
+```
+
+A fresh batch with no usage simply shows:
+
+```
+Usage: 0/1048576
+```
