@@ -116,16 +116,21 @@ The path to bucket 0 is 16 left branches. Each non-zero path emits `0x01` (branc
 
 **~37 bytes**. The trie descends 16 levels to reach bucket 0, pruning the entire right half at each level.
 
-### Example: heavily used batch
+### Compression characteristics
 
-If all 65,536 buckets have counter = 16:
+The raw bucket array is 256 KB (65,536 × 4 bytes). The trie encoding ranges from 4 bytes for an empty batch to 192 KB for a completely full one. In practice, batches are sparse and compress well.
 
-- No subtree can be pruned (nothing is zero)
-- Every leaf is `0x02 0x10` (data tag + varint 16)
-- Interior: 65,535 branch nodes (`0x01`)
-- Total: 3 + 65,535 + 65,536×2 = **196,607 bytes** (~75% of raw 256KB)
+| Scenario | Trie bytes | vs raw |
+|----------|-----------|--------|
+| Empty (all zero) | 4 | 0.002% |
+| Single bucket used | 37 | 0.01% |
+| ~1% used (~656 buckets) | ~9,500 | 3.6% |
+| ~25% used | ~91,000 | 35% |
+| ~50% used | ~128,000 | 49% |
+| 100% full (counter=16) | 196,610 | 75% |
+| Theoretical max (counter=2^32-1) | 458,754 | 175% |
 
-In practice, batches are sparse — real-world encoding is much smaller.
+The trie exceeds the raw size only when every bucket holds a counter large enough to need multiple LEB128 bytes — a situation that does not arise in normal operation, where per-bucket counters are bounded by 2^(depth - bucketDepth).
 
 ## In the Book of Stamps file
 
