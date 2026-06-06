@@ -8,7 +8,7 @@ The word *book* is borrowed from philately. A book of stamps is a small folded c
 
 A Swarm postage batch has 65,536 buckets (2^16), each with a uint32 counter tracking how many stamps have been issued from that bucket. Raw, this is 256KB. This library encodes the bucket state as a **compact binary trie** that prunes all-zero subtrees — an empty batch compresses to 4 bytes, a lightly-used batch to tens of bytes.
 
-The full Book of Stamps file bundles the batch owner's private key with metadata and usage state in a PEM-style text format.
+The full Book of Stamps file bundles the batch owner's private key with metadata and usage state in a PEM-style text format. The private key is ephemeral — generated for stamping purposes only. It holds no funds and should not be used for any other purpose.
 
 ## Install
 
