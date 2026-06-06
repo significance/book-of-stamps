@@ -1,6 +1,8 @@
-# book-of-stamps
+# Book of Stamps
 
 Portable key file format for Swarm postage batches. Serialize, deserialize, and compactly encode bucket state.
+
+The word *book* is borrowed from philately. A book of stamps is a small folded card containing a sheet of adhesive postage stamps, sold at post offices and vending machines for the convenience of the buyer. A Book of Stamps file is the digital equivalent: a compact, self-contained unit of postage, ready for use.
 
 ## What it does
 
@@ -151,3 +153,41 @@ A fresh batch with no usage simply shows:
 ```
 Usage: 0/1048576
 ```
+
+## Using with bee-js
+
+A Book of Stamps contains everything needed to initialise a bee-js `Stamper` for client-side stamping. The `deserialize` function returns the batch metadata, private key, and bucket state; these map directly to the `Stamper` factory methods:
+
+```typescript
+import { Bee } from '@ethersphere/bee-js'
+import { Stamper } from '@ethersphere/bee-js' // or equivalent
+import { deserialize, toHex } from 'book-of-stamps'
+
+// Parse the book
+const book = deserialize(bookOfStampsText)
+const signerKeyHex = toHex(book.privateKey)
+
+// Initialise the stamper
+const stamper = book.buckets
+  ? Stamper.fromState(signerKeyHex, book.batchId, book.buckets, book.depth)
+  : Stamper.fromBlank(signerKeyHex, book.batchId, book.depth)
+
+// Upload using the batch
+const bee = new Bee('http://localhost:1633')
+// ... use stamper for client-side stamp assignment
+```
+
+When the session ends, the updated bucket state can be serialised back into a Book of Stamps for later resumption:
+
+```typescript
+import { serialize } from 'book-of-stamps'
+
+const updatedText = serialize({
+  ...book,
+  buckets: stamper.buckets, // preserve stamping position
+})
+```
+
+## Specification
+
+The format is described in [SWIP-draft: Book of Stamps Portable Key File](https://github.com/significance/SWIPs/blob/feat/book-of-stamps-swip/SWIPs/SWIP-draft_book_of_stamps.md), covering the envelope structure, trie encoding algorithm, xxd notation, and security considerations.
